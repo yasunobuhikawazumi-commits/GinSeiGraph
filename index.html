@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101d35">
+<title>詩吟ピッチモニター</title>
+<style>
+:root{color-scheme:dark;--navy:#101d35;--panel:#1a2a46;--gold:#d8b45a;--line:#365071;--green:#65e6ad}
+*{box-sizing:border-box}
+body{margin:0;padding:18px 14px 30px;background:var(--navy);color:#f7f4eb;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;display:flex;align-items:center;flex-direction:column}
+main{width:100%;max-width:720px}
+h1{text-align:center;font-size:1.35rem;margin:4px 0 5px;color:var(--gold)}
+.sub{text-align:center;color:#b9c5d7;font-size:.82rem;margin:0 0 16px}
+.status{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.tile{background:var(--panel);border:1px solid #314663;border-radius:12px;padding:10px 5px;text-align:center;min-width:0}
+.label{font-size:.75rem;color:#bdc8d8}
+.value{font-size:clamp(1.1rem,5vw,1.65rem);font-weight:750;color:var(--gold);margin-top:4px;overflow-wrap:anywhere}
+#pitchCanvas{display:block;width:100%;height:300px;background:#0b1629;border:1px solid #344966;border-radius:12px;touch-action:pan-y}
+.panel{background:var(--panel);border:1px solid #314663;border-radius:12px;padding:12px;margin-top:12px}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+button{border:0;border-radius:9px;padding:13px 8px;font-size:1rem;font-weight:700;color:#101827;background:var(--gold);min-height:48px}
+button.secondary{background:#304766;color:#fff}
+button.danger{background:#a83c42;color:white}
+button:disabled{opacity:.42}
+.sliderhead{display:flex;justify-content:space-between;gap:8px;font-size:.86rem;color:#e8dfc8}
+input[type=range]{width:100%;accent-color:var(--gold);margin:12px 0 2px}
+.hint{font-size:.78rem;line-height:1.55;color:#bdc8d8;margin:9px 2px 0}
+#audioArea{display:flex;flex-direction:column;gap:9px;margin-top:10px}
+audio{width:100%}
+a{color:#f1cf75;text-align:center}
+#message{min-height:1.4em;text-align:center;color:#f1cf75;font-size:.84rem;margin:10px 0 0}
+@media(max-width:380px){body{padding:12px 9px}.status{gap:5px}.tile{padding:8px 3px}.buttons{gap:7px}}
+</style>
+</head>
+<body>
+<main>
+<h1>詩吟ピッチモニター</h1>
+<p class="sub">マイク入力・音程グラフ・本数目安・録音</p>
+
+<section class="status" aria-live="polite">
+  <div class="tile"><div class="label">本数目安</div><div class="value" id="hon">--</div></div>
+  <div class="tile"><div class="label">音名・音程差</div><div class="value" id="note">--</div></div>
+  <div class="tile"><div class="label">周波数</div><div class="value" id="freq">-- Hz</div></div>
+</section>
+
+<canvas id="graph" width="900" height="420" aria-label="音程の履歴グラフ"></canvas>
+
+<section class="panel">
+ <div class="buttons">
+  <button id="start">マイク開始</button>
+  <button id="stop" class="secondary" disabled>停止</button>
+  <button id="record" class="secondary" disabled>録音開始</button>
+  <button id="clear" class="secondary">グラフ消去</button>
+ </div>
+ <div id="message">「マイク開始」を押して、マイクの使用を許可してください。</div>
+</section>
+
+<section class="panel">
+ <div class="sliderhead"><label for="gate">無音カット感度</label><strong id="gateText">0.012</strong></div>
+ <input id="gate" type="range" min="0.002" max="0.080" step="0.001" value="0.012">
+ <p class="hint">声が途切れて表示される場合は感度を少し下げ、周囲の雑音で線が出る場合は上げてください。</p>
+</section>
+
+<section class="panel">
+ <strong>録音データ</strong>
+ <div id="audioArea"><span class="hint">録音停止後、ここに再生と保存のリンクが表示されます。</span></div>
+</section>
+
+<p class="hint">※「本数目安」は仮に1本=C、2本=C♯…12本=Bとして表示します。流派・使用する基準音によって本数の定義が異なる場合があるため、正式な本数判定には基準音の確認が必要です。音程グラフは声の高さを示すもので、吟詠の良し悪しを自動採点するものではありません。</p>
+</main>
+
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const canvas = $("graph"), ctx = canvas.getContext("2d");
+const startBtn=$("start"), stopBtn=$("stop"), recordBtn=$("record");
+const gate=$("gate"), gateText=$("gateText");
+const noteNames=["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"];
+const honNames=["1本","2本","3本","4本","5本","6本","7本","8本","9本","10本","11本","12本"];
+const HISTORY=240, LOW=45, HIGH=88; // A2〜E6
+let history=Array(HISTORY).fill(null);
+let audioCtx=null, stream=null, analyser=null, source=null, raf=0;
+let recorder=null, chunks=[], recording=false, lastAnalysis=0, lastUrl=null;
+let timeBuffer=null, running=false;
+
+gate.addEventListener("input",()=>gateText.textContent=Number(gate.value).toFixed(3));
+
+function resizeCanvas(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const rect=canvas.getBoundingClientRect();
+  canvas.width=Math.round(rect.width*dpr);
+  canvas.height=Math.round(rect.height*dpr);
+  draw();
+}
+window.addEventListener("resize",resizeCanvas);
+
+function draw(){
+ const w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);
+ ctx.fillStyle="#0b1629";ctx.fillRect(0,0,w,h);
+ ctx.font=`${Math.max(11,Math.round(w/75))}px system-ui`;
+ for(let n=LOW;n<=HIGH;n++){
+  const y=h-(n-LOW)/(HIGH-LOW)*h;
+  const pc=((n%12)+12)%12;
+  ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);
+  ctx.strokeStyle=pc===0?"rgba(216,180,90,.55)":pc===7?"rgba(100,160,220,.35)":"rgba(220,230,245,.09)";
+  ctx.lineWidth=pc===0?2:1;ctx.stroke();
+  if(pc===0){ctx.fillStyle="rgba(240,218,160,.8)";ctx.fillText("C"+(Math.floor(n/12)-1),5,Math.max(12,y-3));}
+ }
+ ctx.strokeStyle="#65e6ad";ctx.lineWidth=Math.max(2,w/300);ctx.lineJoin="round";ctx.lineCap="round";
+ let drawing=false;ctx.beginPath();
+ history.forEach((v,i)=>{
+  const x=i/(HISTORY-1)*w;
+  if(v===null){drawing=false;return;}
+  const y=h-(v-LOW)/(HIGH-LOW)*h;
+  if(!drawing){ctx.moveTo(x,y);drawing=true;}else ctx.lineTo(x,y);
+ });
+ ctx.stroke();
+}
+function addHistory(v){history.push(v);if(history.length>HISTORY)history.shift();draw();}
+function pitchFromBuffer(buf,sr){
+ let sum=0;
+ for(let i=0;i<buf.length;i++)sum+=buf[i]*buf[i];
+ const rms=Math.sqrt(sum/buf.length);
+ if(rms<Number(gate.value))return null;
+
+ // 正規化自己相関。声の基本周波数65〜1000Hzを探索する。
+ const minLag=Math.max(2,Math.floor(sr/1000));
+ const maxLag=Math.min(Math.floor(sr/65),Math.floor(buf.length/2));
+ let bestLag=-1,best=-1;
+ const scores=new Float32Array(maxLag+1);
+ for(let lag=minLag;lag<=maxLag;lag++){
+  let cross=0,e1=0,e2=0;
+  const end=buf.length-lag;
+  for(let i=0;i<end;i+=2){
+   const a=buf[i],b=buf[i+lag];
+   cross+=a*b;e1+=a*a;e2+=b*b;
+  }
+  const score=cross/Math.sqrt((e1*e2)||1e-20);
+  scores[lag]=score;
+  if(score>best){best=score;bestLag=lag;}
+ }
+ if(bestLag<0||best<0.55)return null;
+ // 最大点の近傍を放物線補間
+ let shift=0;
+ if(bestLag>minLag&&bestLag<maxLag){
+  const a=scores[bestLag-1],b=scores[bestLag],c=scores[bestLag+1];
+  const den=a-2*b+c;
+  if(Math.abs(den)>1e-9)shift=0.5*(a-c)/den;
+ }
+ const hz=sr/(bestLag+shift);
+ if(!Number.isFinite(hz)||hz<65||hz>1000)return null;
+ return {hz,rms};
+}
+function toNote(hz){
+ const midi=69+12*Math.log2(hz/440);
+ const rounded=Math.round(midi);
+ const cents=Math.round((midi-rounded)*100);
+ const pc=((rounded%12)+12)%12;
+ const octave=Math.floor(rounded/12)-1;
+ return {midi,name:noteNames[pc]+octave,cents,hon:honNames[pc]};
+}
+function update(){
+ if(!running||!analyser)return;
+ raf=requestAnimationFrame(update);
+ const now=performance.now();
+ if(now-lastAnalysis<45)return;
+ lastAnalysis=now;
+ analyser.getFloatTimeDomainData(timeBuffer);
+ const result=pitchFromBuffer(timeBuffer,audioCtx.sampleRate);
+ if(result){
+  const n=toNote(result.hz);
+  $("hon").textContent=n.hon;
+  $("note").textContent=`${n.name} ${n.cents>0?"+":""}${n.cents}¢`;
+  $("freq").textContent=`${result.hz.toFixed(1)} Hz`;
+  addHistory(n.midi);
+ }else{
+  $("hon").textContent="--";$("note").textContent="--";$("freq").textContent="無音";
+  addHistory(null);
+ }
+}
+async function start(){
+ startBtn.disabled=true;$("message").textContent="マイクを起動しています…";
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error("このページではマイクを利用できません。HTTPSのURLで開いてください。");
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const AC=window.AudioContext||window.webkitAudioContext;
+  audioCtx=new AC();
+  if(audioCtx.state==="suspended")await audioCtx.resume();
+  source=audioCtx.createMediaStreamSource(stream);
+  analyser=audioCtx.createAnalyser();analyser.fftSize=4096;analyser.smoothingTimeConstant=0;
+  source.connect(analyser);timeBuffer=new Float32Array(analyser.fftSize);
+  running=true;lastAnalysis=0;
+  startBtn.disabled=true;stopBtn.disabled=false;recordBtn.disabled=!(window.MediaRecorder);
+  $("message").textContent="マイク入力中です。声を出して音程を確認してください。";
+  update();
+ }catch(err){
+  startBtn.disabled=false;
+  $("message").textContent="マイクを開始できません："+err.message;
+  alert("マイクを開始できません。\nHTTPSで開いているか、ブラウザのマイク権限を確認してください。\n"+err.message);
+  cleanup();
+ }
+}
+function stop(){
+ if(recording)stopRecording();
+ running=false;if(raf)cancelAnimationFrame(raf);
+ cleanup();
+ startBtn.disabled=false;stopBtn.disabled=true;recordBtn.disabled=true;
+ $("hon").textContent="--";$("note").textContent="--";$("freq").textContent="-- Hz";
+ $("message").textContent="停止しました。再開する場合は「マイク開始」を押してください。";
+}
+function cleanup(){
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+ if(audioCtx){audioCtx.close().catch(()=>{});audioCtx=null;}
+ analyser=null;source=null;timeBuffer=null;
+}
+function startRecording(){
+ if(!stream||!window.MediaRecorder)return;
+ try{
+  let mime="";
+  const candidates=["audio/webm;codecs=opus","audio/webm","audio/mp4"];
+  for(const type of candidates){if(MediaRecorder.isTypeSupported(type)){mime=type;break;}}
+  recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
+  chunks=[];
+  recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+  recorder.onerror=e=>{$("message").textContent="録音エラー："+(e.error?.message||"不明なエラー");};
+  recorder.onstop=()=>{
+   const type=recorder.mimeType||mime||"audio/webm";
+   const blob=new Blob(chunks,{type});
+   if(lastUrl)URL.revokeObjectURL(lastUrl);
+   lastUrl=URL.createObjectURL(blob);
+   const ext=type.includes("mp4")?"m4a":"webm";
+   $("audioArea").replaceChildren();
+   const audio=document.createElement("audio");audio.controls=true;audio.src=lastUrl;
+   const link=document.createElement("a");link.href=lastUrl;link.download=`shigin_recording_${Date.now()}.${ext}`;link.textContent=`録音を保存（${ext}）`;
+   $("audioArea").append(audio,link);
+   $("message").textContent="録音を保存しました。再生または保存できます。";
+  };
+  recorder.start();recording=true;recordBtn.textContent="録音停止";recordBtn.classList.add("danger");
+  $("message").textContent="録音中です。";
+ }catch(err){$("message").textContent="録音を開始できません："+err.message;}
+}
+function stopRecording(){
+ if(recorder&&recorder.state!=="inactive")recorder.stop();
+ recording=false;recordBtn.textContent="録音開始";recordBtn.classList.remove("danger");
+}
+startBtn.addEventListener("click",start);
+stopBtn.addEventListener("click",stop);
+recordBtn.addEventListener("click",()=>recording?stopRecording():startRecording());
+$("clear").addEventListener("click",()=>{history=Array(HISTORY).fill(null);draw();});
+resizeCanvas();
+})();
+</script>
+</body>
+</html>
