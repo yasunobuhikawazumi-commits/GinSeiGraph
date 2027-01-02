@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#081a35">
+<title>吟声グラフ｜詩吟練習支援</title>
+<style>
+:root{color-scheme:dark;--navy:#081a35;--panel:#10294b;--gold:#e2bd65;--gold2:#f5d98c;--cyan:#20d9f2;--blue:#2459a5;--muted:#aebfd5}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--navy);color:#f7f4eb;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif}
+body{padding:7px;background:radial-gradient(ellipse at top,#17365d 0,#081a35 58%)}
+main{width:100%;max-width:1100px;margin:auto;display:flex;flex-direction:column;gap:7px}
+header{display:flex;align-items:center;justify-content:center;gap:10px;border-bottom:2px solid var(--gold);padding:3px 4px 7px}
+h1{margin:0;color:var(--gold2);font-family:"Yu Mincho",serif;font-size:clamp(1.25rem,4vw,2rem);letter-spacing:.08em;text-shadow:0 2px 5px #000}
+.sub{font-size:clamp(.58rem,1.7vw,.82rem);color:#d9c995}
+.graph-layout{display:grid;grid-template-columns:86px minmax(0,1fr) 82px;gap:5px;align-items:stretch;min-height:0}
+.side,.readout{border:1px solid var(--gold);border-radius:10px;background:linear-gradient(160deg,#17375e,#091a34);display:flex;flex-direction:column;justify-content:center;align-items:center;padding:5px 3px;gap:4px}
+.side .caption{font-size:.72rem;color:var(--gold2);font-weight:700}
+.count{font-size:1.45rem;font-weight:850;color:#ffe05c;line-height:1.1}
+.arrow{width:48px;min-height:30px;padding:2px;background:linear-gradient(#3274ce,#174080);color:white;border:1px solid #6fa6ee;font-size:1.05rem}
+.side hr{width:90%;border:0;border-top:1px solid #806b3d;margin:3px 0}
+.water{font-size:.92rem;color:var(--gold2);font-weight:750}
+.chart-wrap{position:relative;min-width:0;border:1px solid #52749b;border-radius:8px;overflow:hidden;background:#06152b}
+#graph{display:block;width:100%;height:clamp(205px,34vh,340px)}
+.selected{position:absolute;top:5px;left:50%;transform:translateX(-50%);background:#081a35eF;border:1px solid var(--gold);border-radius:20px;padding:3px 14px;color:#ffe05c;font-weight:800;font-size:.86rem;white-space:nowrap;pointer-events:none}
+.readout .caption{font-size:.75rem;color:var(--gold2)}
+#note{font-size:1.55rem;font-weight:850;color:#ffe05c}
+#freq{font-size:.85rem;font-weight:750}
+.bottom{display:grid;grid-template-columns:90px minmax(0,1fr) 92px;gap:6px;align-items:stretch}
+.controls{border:1px solid var(--gold);border-radius:10px;background:#10294b;padding:5px;display:flex;flex-direction:column;justify-content:center;gap:5px}
+button,select{font:inherit;font-weight:750;border:1px solid #a8843e;border-radius:8px;background:linear-gradient(#f9e5ad,#dcb65e);color:#17243a;min-height:36px;padding:5px 7px}
+button:active{filter:brightness(1.12);transform:translateY(1px)}
+button:disabled{opacity:.45}
+.blue{background:linear-gradient(#3274ce,#174080);border-color:#76a9eb;color:white}
+.small{font-size:.75rem;min-height:31px}
+.keys{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(2,minmax(42px,1fr));gap:5px;border:1px solid var(--gold);border-radius:10px;background:#0c2140;padding:5px}
+.key{font-size:clamp(.78rem,2.5vw,1.18rem);min-height:42px;padding:4px 1px;touch-action:none}
+.key.active{background:linear-gradient(#fff0bf,#f0c85e);box-shadow:0 0 0 2px #fff2b0,0 0 12px #f4cf69}
+.modes{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.mode-label{font-size:.7rem;color:var(--gold2);text-align:center}
+#message{font-size:.72rem;color:#c4d3e6;text-align:center;min-height:1.2em}
+.extra{display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:wrap}
+.extra button{font-size:.72rem;min-height:30px}
+#duration{max-width:75px;background:#203c60;color:white;border-color:#58769b}
+@media(max-width:420px){
+ body{padding:4px}main{gap:5px}header{padding-bottom:4px}
+ .graph-layout{grid-template-columns:68px minmax(0,1fr) 65px;gap:3px}
+ .side{padding:3px 1px}.count{font-size:1.2rem}.arrow{width:40px;min-height:27px}
+ #graph{height:clamp(190px,31vh,260px)}
+ .bottom{grid-template-columns:70px minmax(0,1fr) 76px;gap:3px}
+ .controls{padding:3px;gap:4px}.keys{gap:3px;padding:3px;grid-template-rows:repeat(2,minmax(38px,1fr))}
+ .key{min-height:38px}.small{font-size:.68rem;padding:3px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ body{padding:3px}main{gap:4px}header{padding:0 3px 3px}
+ #graph{height:clamp(145px,42vh,230px)}
+ .bottom{grid-template-columns:85px minmax(0,1fr) 90px}
+ .key{min-height:32px}.keys{grid-template-rows:repeat(2,minmax(32px,1fr))}
+}
+</style>
+</head>
+<body>
+<main>
+<header><h1>吟声グラフ</h1><span class="sub">詩吟 練習支援アプリ</span></header>
+
+<section class="graph-layout">
+ <aside class="side">
+  <div class="caption">本数</div>
+  <div class="count" id="hon">3本</div>
+  <button class="arrow" id="honUp" aria-label="本数を上げる">▲</button>
+  <button class="arrow" id="honDown" aria-label="本数を下げる">▼</button>
+  <hr>
+  <div class="caption">水の本数</div>
+  <div class="water" id="water">水3本</div>
+  <button class="arrow small" id="waterUp" aria-label="水の本数を上げる">▲</button>
+  <button class="arrow small" id="waterDown" aria-label="水の本数を下げる">▼</button>
+ </aside>
+ <div class="chart-wrap">
+  <canvas id="graph" aria-label="12本の音階を固定表示するリアルタイム音程グラフ"></canvas>
+  <div class="selected" id="selected">設定基準：3本</div>
+ </div>
+ <aside class="readout">
+  <div class="caption">音名</div><div id="note">--</div>
+  <div class="caption">周波数</div><div id="freq">-- Hz</div>
+ </aside>
+</section>
+
+<section class="bottom">
+ <aside class="controls">
+  <button class="blue small" id="start">測定開始</button>
+  <button class="blue small" id="stop" disabled>停止</button>
+  <button class="blue small" id="prelude">前奏 ♪</button>
+  <select id="mode" class="small" aria-label="音階モード"><option value="normal">陽旋法</option><option value="in">陰旋法</option></select>
+  <div class="mode-label">時間 <span id="timer">0:00</span></div>
+  <button class="blue small" id="reset">リセット</button>
+ </aside>
+ <div class="keys" id="keys" aria-label="音階コンダクター"></div>
+ <aside class="controls">
+  <div class="mode-label">音出し方式</div>
+  <select id="playMode" class="small"><option value="hold">鍵盤方式</option><option value="tap">ワンタッチ</option></select>
+  <select id="duration" class="small" aria-label="音の長さ"><option value="1">1秒</option><option value="2">2秒</option><option value="3" selected>3秒</option><option value="5">5秒</option></select>
+  <button class="blue small" id="record" disabled>録音開始</button>
+  <button class="blue small" id="clear">線を消去</button>
+ </aside>
+</section>
+<div id="message">「測定開始」でマイクを許可してください。鍵盤を押すと基準音が鳴ります。</div>
+</main>
+<script>
+(()=>{"use strict";
+const $=id=>document.getElementById(id), canvas=$("graph"),ctx=canvas.getContext("2d");
+const noteNames=["ド","ド♯","レ","レ♯","ミ","ファ","ファ♯","ソ","ソ♯","ラ","シ♭","シ"];
+const midiBase=60, total=12, history=Array(180).fill(null);
+let hon=3,water=3, audioCtx=null,stream=null,analyser=null,source=null,buffer=null,raf=0,running=false,last=0;
+let recorder=null,chunks=[],recording=false,elapsed=0,timerHandle=null,activeOsc=null,activeGain=null,oneShotTimer=null;
+function freqForMidi(m){return 440*Math.pow(2,(m-69)/12)}
+function noteForMidi(m){let pc=((m%12)+12)%12;return noteNames[pc]}
+function updateSelectors(){
+ $("hon").textContent=hon+"本";$("water").textContent="水"+water+"本";$("selected").textContent="設定基準："+hon+"本";
+}
+function resize(){let r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);draw()}
+addEventListener("resize",resize);
+function draw(){
+ const w=canvas.width,h=canvas.height;if(!w||!h)return;
+ ctx.clearRect(0,0,w,h);ctx.fillStyle="#06152b";ctx.fillRect(0,0,w,h);
+ const labelW=Math.min(94,Math.max(64,Math.round(w*.27)));
+ const left=labelW+3,right=w-4,top=13,bottom=h-9,step=(bottom-top)/(total-1);
+ const codes=["C4","C♯4","D4","D♯4","E4","F4","F♯4","G4","G♯4","A4","B♭4","B4"];
+ const solfege=["ド","ド♯","レ","レ♯","ミ","ファ","ファ♯","ソ","ソ♯","ラ","シ♭","シ"];
+ ctx.font=`${Math.max(9,Math.min(14,Math.round(w/52)))}px system-ui`;
+ for(let i=0;i<total;i++){
+  const midi=midiBase+i,y=bottom-i*step,selected=(i+1)===hon;
+  ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);
+  ctx.strokeStyle=selected?"#ffe052":"rgba(76,155,218,.42)";ctx.lineWidth=selected?2.5:1;ctx.setLineDash(selected?[7,5]:[]);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=selected?"#ffe052":"#e8f0fa";
+  ctx.fillText(`${codes[i]} ${i+1}本 ${solfege[i]}`,3,Math.min(h-2,Math.max(11,y+4)));
+ }
+ ctx.beginPath();ctx.strokeStyle="#20d9f2";ctx.lineWidth=Math.max(2,w/420);ctx.lineJoin="round";ctx.lineCap="round";
+ let pen=false;
+ history.forEach((m,i)=>{if(m===null){pen=false;return}let x=left+i/(history.length-1)*(right-left);let y=bottom-(m-midiBase)*step;if(!pen){ctx.moveTo(x,y);pen=true}else ctx.lineTo(x,y)});
+ ctx.stroke();
+}
+function add(v){history.push(v);history.shift();draw()}
+function updatePitch(hz){
+ const midi=69+12*Math.log2(hz/440),near=Math.round(midi),cents=Math.round((midi-near)*100);
+ $("note").textContent=noteForMidi(near);$("freq").textContent=hz.toFixed(1)+" Hz";add(midi);
+}
+function estimate(buf,sr){
+ let sum=0;for(let i=0;i<buf.length;i++)sum+=buf[i]*buf[i];if(Math.sqrt(sum/buf.length)<.012)return null;
+ let bestLag=0,best=-1,min=Math.floor(sr/1000),max=Math.min(Math.floor(sr/65),buf.length/2);
+ for(let lag=min;lag<=max;lag++){let c=0,a=0,b=0;for(let i=0;i<buf.length-lag;i+=2){let x=buf[i],y=buf[i+lag];c+=x*y;a+=x*x;b+=y*y}let score=c/Math.sqrt(a*b||1e-20);if(score>best){best=score;bestLag=lag}}
+ return best>.55?sr/bestLag:null;
+}
+function tick(){
+ if(!running||!analyser)return;raf=requestAnimationFrame(tick);let now=performance.now();if(now-last<45)return;last=now;
+ analyser.getFloatTimeDomainData(buffer);let hz=estimate(buffer,audioCtx.sampleRate);
+ if(hz&&hz>=65&&hz<=1000)updatePitch(hz);else{$("note").textContent="--";$("freq").textContent="無音";add(null)}
+}
+async function start(){
+ try{if(!navigator.mediaDevices?.getUserMedia)throw Error("HTTPSで開いてください。");
+ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+ const AC=window.AudioContext||window.webkitAudioContext;audioCtx=new AC();await audioCtx.resume();
+ source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);buffer=new Float32Array(analyser.fftSize);
+ running=true;last=0;$("start").disabled=true;$("stop").disabled=false;$("record").disabled=!window.MediaRecorder;
+ timerHandle=setInterval(()=>{elapsed++;$("timer").textContent=Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0")},1000);
+ $("message").textContent="測定中です。詩吟を吟じてください。";tick();
+ }catch(e){$("message").textContent="マイクを開始できません："+e.message}
+}
+function stop(){
+ running=false;if(raf)cancelAnimationFrame(raf);if(timerHandle)clearInterval(timerHandle);
+ if(recording)stopRec();if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+ if(audioCtx){audioCtx.close();audioCtx=null}source=null;analyser=null;buffer=null;
+ $("start").disabled=false;$("stop").disabled=true;$("record").disabled=true;$("message").textContent="測定を停止しました。";
+}
+function startRec(){
+ if(!stream||!window.MediaRecorder)return;try{
+ let mime=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(t=>MediaRecorder.isTypeSupported(t))||"";
+ recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);chunks=[];
+ recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data)};
+ recorder.onstop=()=>{let type=recorder.mimeType||mime||"audio/webm",blob=new Blob(chunks,{type}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ginsei-recording."+(type.includes("mp4")?"m4a":"webm");a.textContent="録音を保存";$("message").replaceChildren(document.createTextNode("録音完了： "),a)};
+ recorder.start();recording=true;$("record").textContent="録音停止";
+ }catch(e){$("message").textContent="録音できません："+e.message}
+}
+function stopRec(){if(recorder&&recorder.state!=="inactive")recorder.stop();recording=false;$("record").textContent="録音開始"}
+function tone(midi,hold){
+ if(!audioCtx){const AC=window.AudioContext||window.webkitAudioContext;audioCtx=new AC()}
+ if(audioCtx.state==="suspended")audioCtx.resume();
+ if(activeOsc)stopTone();
+ const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();osc.type="sine";osc.frequency.value=freqForMidi(midi);gain.gain.value=.0001;osc.connect(gain);gain.connect(audioCtx.destination);osc.start();gain.gain.exponentialRampToValueAtTime(.18,audioCtx.currentTime+.025);activeOsc=osc;activeGain=gain;
+ if(!hold){clearTimeout(oneShotTimer);oneShotTimer=setTimeout(stopTone,Number($("duration").value)*1000)}
+}
+function stopTone(){if(activeOsc&&audioCtx){try{activeGain.gain.setTargetAtTime(.0001,audioCtx.currentTime,.025);activeOsc.stop(audioCtx.currentTime+.12)}catch(e){}activeOsc=null;activeGain=null}}
+const keys=[{label:"ド",m:60},{label:"ド♯",m:61},{label:"レ",m:62},{label:"レ♯",m:63},{label:"ミ",m:64},{label:"ファ",m:65},{label:"ファ♯",m:66},{label:"ソ",m:67},{label:"ソ♯",m:68},{label:"ラ",m:69},{label:"シ♭",m:70},{label:"シ",m:71}];
+keys.forEach(k=>{let b=document.createElement("button");b.className="key";b.textContent=k.label;b.setAttribute("aria-label",k.label+"の音を鳴らす");
+ const down=e=>{e.preventDefault();b.classList.add("active");if($("playMode").value==="hold")tone(k.m,true)};
+ const up=e=>{e.preventDefault();b.classList.remove("active");if($("playMode").value==="hold")stopTone()};
+ b.addEventListener("pointerdown",down);b.addEventListener("pointerup",up);b.addEventListener("pointercancel",up);b.addEventListener("pointerleave",e=>{if(e.buttons===0)up(e)});
+ b.addEventListener("click",()=>{if($("playMode").value==="tap")tone(k.m,false)});
+ $("keys").append(b)
+});
+$("honUp").onclick=()=>{hon=hon===12?1:hon+1;updateSelectors();draw()};
+$("honDown").onclick=()=>{hon=hon===1?12:hon-1;updateSelectors();draw()};
+$("waterUp").onclick=()=>{water=water===4?1:water+1;updateSelectors()};
+$("waterDown").onclick=()=>{water=water===1?4:water-1;updateSelectors()};
+$("start").onclick=start;$("stop").onclick=stop;
+$("record").onclick=()=>recording?stopRec():startRec();
+$("clear").onclick=()=>{history.fill(null);draw()};
+$("reset").onclick=()=>{elapsed=0;$("timer").textContent="0:00";history.fill(null);draw();$("note").textContent="--";$("freq").textContent="-- Hz"};
+$("prelude").onclick=()=>{[60,64,67,72].forEach((m,i)=>setTimeout(()=>tone(m,false),i*450))};
+updateSelectors();resize();
+})();
+</script>
+</body>
+</html>
